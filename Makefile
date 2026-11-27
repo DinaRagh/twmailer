@@ -1,4 +1,5 @@
-CXX = g++ und CXXFLAGS = -std=c++17 -Wall -Wextra -Wpedantic -g.
+CXX = g++
+CXXFLAGS = -std=c++17 -Wall -Wextra -Wpedantic -g
 
 TARGET = twmailer-client
 SOURCE = client.cpp

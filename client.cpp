@@ -2,6 +2,7 @@
 #include <ostream>
 #include <string>
 #include <sys/socket.h>
+#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <unistd.h>
 
@@ -49,4 +50,25 @@ int main(int argc, char* argv[]) {
     server_addr.sin_family = AF_INET;
     server_addr.sin_port = htons(port);
 
+    int pton_res = inet_pton(AF_INET, ip.c_str(), &server_addr.sin_addr);
+    if (pton_res == 0) {
+        std::cerr << "Error: Invalid IPv4 address '" << ip << "'.\n";
+        close(sock_fd);
+        return EXIT_FAILURE;
+    } else if (pton_res < 0) {
+        std::perror("inet_pton");
+        close(sock_fd);
+        return EXIT_FAILURE;
+    }
+
+    if (connect(sock_fd, reinterpret_cast<sockaddr*>(&server_addr), sizeof(server_addr)) < 0) {
+        std::perror("connect");
+        close(sock_fd);
+        return EXIT_FAILURE;
+    }
+
+    std::cout << "Connected to " << ip << ":" << port << "\n";
+
+    close(sock_fd);
+    return EXIT_SUCCESS;
 }
