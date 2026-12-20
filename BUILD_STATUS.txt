@@ -1,0 +1,6 @@
+Local build check (2026-12-20)
+- twmailer-server: compiled with g++ -std=c++14 -Wall -Wextra -pedantic -O2 and -lldap -llber
+- twmailer-client: compiled with g++ -std=c++14 -Wall -Wextra -pedantic -O2
+- LDAP server reachability/authentication: NOT verified
+- Full concurrent/login/mail integration tests: NOT verified
+- Read README.md and DOKUMENTATION.pdf before submission
