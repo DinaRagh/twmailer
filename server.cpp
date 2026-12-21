@@ -31,9 +31,6 @@ static std::string spool;
 static const char *LDAP_URI =
     "ldap://ldap.technikum-wien.at:389";
 
-static const char *LDAP_BASE =
-    "dc=technikum-wien,dc=at";
-
 
 // Send all data through the socket.
 static bool sendAll(int fd, const std::string &s) {
@@ -307,91 +304,77 @@ static bool ldapLogin(
     const std::string &user,
     const std::string &password
 ) {
-
     LDAP *ld = nullptr;
 
-    int rc = ldap_initialize(&ld, LDAP_URI);
+    // Verbindung zum LDAP-Server herstellen.
+    int rc = ldap_initialize(
+        &ld,
+        LDAP_URI
+    );
 
-    if (rc != LDAP_SUCCESS || !ld)
+    if (rc != LDAP_SUCCESS || !ld) {
+        std::cerr << "LDAP initialize: "
+                  << ldap_err2string(rc) << "\n";
         return false;
+    }
 
+    // LDAP Version 3 einstellen.
     int version = LDAP_VERSION3;
 
-    ldap_set_option(
+    rc = ldap_set_option(
         ld,
         LDAP_OPT_PROTOCOL_VERSION,
         &version
     );
 
-    struct timeval timeout{5, 0};
-
-    ldap_set_option(
-        ld,
-        LDAP_OPT_NETWORK_TIMEOUT,
-        &timeout
-    );
-
-    std::string filter = "(uid=" + user + ")";
-
-    LDAPMessage *result = nullptr;
-
-    rc = ldap_search_ext_s(
-        ld,
-        LDAP_BASE,
-        LDAP_SCOPE_SUBTREE,
-        filter.c_str(),
-        nullptr,
-        0,
-        nullptr,
-        nullptr,
-        &timeout,
-        2,
-        &result
-    );
-
-    bool ok = false;
-
-    if (
-        rc == LDAP_SUCCESS &&
-        result &&
-        ldap_count_entries(ld, result) == 1
-    ) {
-
-        LDAPMessage *entry = ldap_first_entry(ld, result);
-
-        char *dn = ldap_get_dn(ld, entry);
-
-        if (dn) {
-
-            struct berval cred;
-
-            cred.bv_val =
-                const_cast<char *>(password.c_str());
-
-            cred.bv_len = password.size();
-
-            rc = ldap_sasl_bind_s(
-                ld,
-                dn,
-                LDAP_SASL_SIMPLE,
-                &cred,
-                nullptr,
-                nullptr,
-                nullptr
-            );
-
-            ok = (rc == LDAP_SUCCESS);
-
-            ldap_memfree(dn);
-        }
+    if (rc != LDAP_OPT_SUCCESS) {
+        std::cerr << "LDAP version: "
+                  << ldap_err2string(rc) << "\n";
+        ldap_unbind_ext_s(ld, nullptr, nullptr);
+        return false;
     }
 
-    if (result)
-        ldap_msgfree(result);
+    // TLS-Verbindung starten.
+    rc = ldap_start_tls_s(ld, nullptr, nullptr);
+
+    if (rc != LDAP_SUCCESS) {
+        std::cerr << "LDAP TLS: "
+                  << ldap_err2string(rc) << "\n";
+        ldap_unbind_ext_s(ld, nullptr, nullptr);
+        return false;
+    }
+
+    // Vollständige LDAP-Adresse des Benutzers.
+    std::string dn =
+        "uid=" + user +
+        ",ou=people,dc=technikum-wien,dc=at";
+
+    // Passwort für LDAP-Bind vorbereiten.
+    struct berval cred;
+    cred.bv_val = const_cast<char *>(password.c_str());
+    cred.bv_len = password.size();
+
+    // Mit Benutzername und Passwort anmelden.
+    rc = ldap_sasl_bind_s(
+        ld,
+        dn.c_str(),
+        LDAP_SASL_SIMPLE,
+        &cred,
+        nullptr,
+        nullptr,
+        nullptr
+    );
+
+    if (rc != LDAP_SUCCESS) {
+        std::cerr << "LDAP bind: "
+                  << ldap_err2string(rc) << "\n";
+    }
+
+    bool success = (rc == LDAP_SUCCESS);
 
     ldap_unbind_ext_s(ld, nullptr, nullptr);
 
-    return ok;
+    return success;
 }
 
 
@@ -621,22 +604,23 @@ static void handleClient(
                 std::ios::binary
             );
 
+           if (out) {
+            out << "From: " << user << "\n";
+            out << "To: " << receiver << "\n";
+            out << "Subject: " << subject << "\n\n";
+            out << body;
+
+            out.close();
+
             if (out) {
-
-                out << "From: " << user << "\n";
-                out << "To: " << receiver << "\n";
-                out << "Subject: " << subject << "\n\n";
-                out << body;
-
-                out.close();
-
                 sendAll(fd, "OK\n");
-            }
-
-            else {
-
+            } else {
                 sendAll(fd, "ERR\n");
             }
+        }
+        else {
+            sendAll(fd, "ERR\n");
+        }
 
             unlockFile(lock);
         }
